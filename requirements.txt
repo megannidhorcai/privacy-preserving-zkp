@@ -1,0 +1,2 @@
+jellyfish==1.2.1
+metaphone==0.6

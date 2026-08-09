@@ -1,0 +1,76 @@
+# .gitlab-ci.yml
+#
+# CI pipeline for the ZKP cross-silo pattern detection prototype.
+# On every push: rebuilds the Circom circuit, reruns the trusted setup,
+# and runs the end-to-end demo to confirm proofs still generate and verify.
+#
+# NOTE: this repeats the trusted setup on every CI run purely for testing
+# purposes. It is NOT a substitute for a real multi-party ceremony — see
+# README.md limitations section. Do not treat CI-generated keys as
+# production-ready.
+
+stages:
+  - build
+  - test
+
+variables:
+  CARGO_HOME: "$CI_PROJECT_DIR/.cargo"
+
+build_circuit:
+  stage: build
+  image: node:20-bullseye
+  before_script:
+    - apt-get update -qq && apt-get install -y -qq curl build-essential git
+    - curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y
+    - source "$HOME/.cargo/env"
+  script:
+    # Build circom from source
+    - git clone https://github.com/iden3/circom.git /tmp/circom
+    - cd /tmp/circom && cargo build --release
+    - cp target/release/circom /usr/local/bin/circom
+    - cd $CI_PROJECT_DIR
+    # Install JS deps
+    - npm install circomlib
+    - npm install -g snarkjs
+    # Compile the circuit
+    - circom circuits/commitment.circom --r1cs --wasm --sym -o build/
+    - snarkjs r1cs info build/commitment.r1cs
+  artifacts:
+    paths:
+      - build/
+    expire_in: 1 day
+
+run_trusted_setup:
+  stage: build
+  image: node:20-bullseye
+  needs: ["build_circuit"]
+  script:
+    - npm install -g snarkjs
+    - mkdir -p keys
+    - snarkjs powersoftau new bn128 12 keys/pot12_0000.ptau
+    - snarkjs powersoftau contribute keys/pot12_0000.ptau keys/pot12_final.ptau --name="ci contribution" -e="$(date +%s%N)"
+    - snarkjs powersoftau prepare phase2 keys/pot12_final.ptau keys/pot12_prepared.ptau
+    - snarkjs groth16 setup build/commitment.r1cs keys/pot12_prepared.ptau keys/commitment_0000.zkey
+    - snarkjs zkey contribute keys/commitment_0000.zkey keys/commitment_final.zkey --name="ci circuit contribution" -e="$(date +%s%N)"
+    - snarkjs zkey export verificationkey keys/commitment_final.zkey keys/verification_key.json
+  artifacts:
+    paths:
+      - keys/
+      - build/
+    expire_in: 1 day
+
+run_demo_test:
+  stage: test
+  image: python:3.12-bullseye
+  needs: ["run_trusted_setup"]
+  before_script:
+    - curl -fsSL https://deb.nodesource.com/setup_20.x | bash -
+    - apt-get install -y -qq nodejs
+    - npm install -g snarkjs
+    - pip install jellyfish metaphone
+  script:
+    - cd python && python3 run_real_pipeline_demo.py
+  artifacts:
+    paths:
+      - proofs/
+    expire_in: 1 day

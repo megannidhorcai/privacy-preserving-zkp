@@ -1,0 +1,32 @@
+# Node
+node_modules/
+package-lock.json.bak
+
+# Python
+__pycache__/
+*.pyc
+*.pyo
+.venv/
+venv/
+
+# Circom / SnarkJS intermediate & regenerable artifacts
+*.ptau
+build/*.wtns
+build/witness_*.wtns
+inputs/input_*.json
+proofs/proof_*.json
+proofs/public_*.json
+
+# Trusted setup — keep FINAL keys, exclude intermediate zero-contribution keys
+keys/*_0000.zkey
+keys/pot*.ptau
+
+# OS / editor cruft
+.DS_Store
+*.swp
+.vscode/
+
+# NEVER commit real data — synthetic only, this project must not touch real PSNI/NGO records
+*.csv
+!synthetic_data/*.csv
+real_data/
